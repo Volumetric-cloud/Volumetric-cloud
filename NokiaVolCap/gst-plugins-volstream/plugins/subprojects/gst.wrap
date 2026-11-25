@@ -1,0 +1,4 @@
+[wrap-git]
+directory = gstreamer
+url = https://gitlab.freedesktop.org/gstreamer/gstreamer
+revision = 1.28

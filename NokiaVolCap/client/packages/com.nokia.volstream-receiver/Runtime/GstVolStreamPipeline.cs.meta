@@ -1,0 +1,13 @@
+fileFormatVersion: 2
+guid: 90c235c7c7599984da3a4f24365fd9da
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - m_TargetMaterial: {instanceID: 0}
+  - m_PointGenShader: {fileID: 7200000, guid: 3c8a13004a6e8134e814ba1af031c7dd, type: 3}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

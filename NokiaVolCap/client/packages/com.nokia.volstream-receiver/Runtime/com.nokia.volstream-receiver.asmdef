@@ -1,0 +1,21 @@
+{
+    "name": "com.nokia.volstream-receiver",
+    "rootNamespace": "",
+    "references": [
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.XR",
+        "Unity.XR.Interaction",
+        "Unity.XR.Interaction.Toolkit",
+        "RayInteractor_assembly",
+        "Unity.TextMeshPro"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

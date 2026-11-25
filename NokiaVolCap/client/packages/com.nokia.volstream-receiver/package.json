@@ -1,0 +1,11 @@
+{
+    "name": "com.nokia.volstream-receiver",
+    "version": "1.0.0",
+    "displayName": "VolStream Receiver",
+    "description": "Common assets for implementing a VolStream receiver.",
+    "unity": "2021.3",
+    "dependencies": {
+        "com.unity.render-pipelines.universal": "11.0.0",
+        "com.unity.nuget.newtonsoft-json": "3.0.2"
+    }
+}

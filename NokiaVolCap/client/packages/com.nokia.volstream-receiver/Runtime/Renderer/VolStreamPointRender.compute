@@ -1,0 +1,327 @@
+/*
+* � 2026 Nokia
+*
+* Licensed under the BSD 3 Clause Clear License
+* 
+* SPDX-License-Identifier: BSD-3-Clause-Clear
+*/
+
+#pragma kernel PointClear
+#pragma kernel PointRender
+
+// Input:
+Texture2D<float4> _FrameTexture;
+float4   _PatchRect; // (pixels) xy: top left, zw: bottom right
+float4   _ColorRect;
+float4   _ClipRect;
+float    _DispMin;
+float    _DispMax;
+float4   _Projection; // perspective focal, center
+float4x4 _PatchMatrix;
+float4   _SceneOrigin;
+float4x4 _ViewProjectionMatrix[2];
+int      _EnableMultiview;
+float    _BlendThreshold;
+float    _CameraDot; // dot product of viewing direction vs. patch projection dir
+
+#include "../Resources/VolStream.hlsl"
+
+// Output:
+RWStructuredBuffer<uint> _PixelBuffer;
+float2 _PixelBufferSize; // per eye
+RWStructuredBuffer<int> _CountBuffer;
+
+uint PixelBufferStride()
+{
+    return (_EnableMultiview + 1) * uint(_PixelBufferSize.x);
+}
+
+[numthreads(8, 8, 1)]
+void PointClear(uint3 id : SV_DispatchThreadID)
+{
+    _PixelBuffer[id.x + id.y * PixelBufferStride()] = 
+        PackColorDepth32(float3(0, 0, 0), 1);
+}
+
+float2 FrameTexelSize()
+{
+    return VS_TexelSize(_PatchRect);    
+}
+
+float3 UnprojectPoint(float2 normPatchPos, float depth)
+{
+    return VS_UnprojectPoint(normPatchPos, depth, _ClipRect, _Projection);
+}
+
+float DisparityToDepth(float normDisp)
+{
+    return VS_DisparityToDepth(normDisp, _DispMin, _DispMax);
+}
+
+float4 PointToWorldSpace(float4 pos)
+{
+    float4 p = mul(pos, _PatchMatrix);
+    p /= p.w;
+    p.y = -p.y;
+    p.xyz *= _SceneOrigin.w; // scale the scene
+    p.xyz += _SceneOrigin.xyz; // offset the scene
+    return p;
+}
+
+uint OutputPixelIndex(uint2 pixelBufferCoord)
+{
+    // The returned index is for the left eye.
+    return pixelBufferCoord.x + pixelBufferCoord.y * PixelBufferStride();
+}
+
+float2 ColorRectSize()
+{
+    return float2(_ColorRect.z - _ColorRect.x, _ColorRect.w - _ColorRect.y);
+}
+
+void WriteOutput(uint index, float3 outputColor, float outputDepth)
+{
+    float3 destColor;
+    float destDepth;
+
+    // DEBUG colors:
+#if 0
+    static const float3 COLORS[4] = {
+        float3(1, 0, 0), float3(0, 1, 0), float3(0, 0, 1), float3(1, 0.5, 0)
+    };
+    int2 pc = _PatchRect.xy / float2(960, 720);
+    pc.y -= 2;
+    outputColor = COLORS[pc.x + pc.y * 2];
+#endif
+#if 0
+    outputColor = float3(outputDepth, outputDepth, outputDepth);
+#endif
+
+    UnpackColorDepth32(_PixelBuffer[index], destColor, destDepth);
+    float z_delta = abs(destDepth - outputDepth);
+    if (destDepth < 1.0f && z_delta < _BlendThreshold)
+    {
+        outputColor = (destColor + outputColor) * 0.5f;
+    }
+
+    uint oldValue;
+    InterlockedMin(
+        _PixelBuffer[index],
+        PackColorDepth32(outputColor, outputDepth), 
+        oldValue
+    );
+}
+
+void WriteStereoOutput(uint2 index, float3 outputColor, float outputDepth)
+{
+    WriteOutput(index.x, outputColor, outputDepth);
+    WriteOutput(index.y, outputColor, outputDepth);
+}
+
+float3 TransformPatchCoordToScreenPos(uint2 coord, float disp)
+{
+    float2 normPatchPos = coord * FrameTexelSize();
+    float  depth        = DisparityToDepth(disp);
+    float3 pos          = UnprojectPoint(normPatchPos, depth);
+    float4 worldPos     = PointToWorldSpace(float4(pos.x, pos.y, pos.z, 1.0));
+    
+    float4 projPos      = mul(worldPos, _ViewProjectionMatrix[0]);
+    float3 normProjPos  = projPos.xyz / projPos.w;
+    float2 screenPos    = (normProjPos.xy * 0.5f + float2(0.5f, 0.5f)) * _PixelBufferSize + 
+                          float2(0.5f, 0.5f);
+    return float3(screenPos.x, screenPos.y, normProjPos.z);
+}
+
+void TransformPatchCoordToStereoScreenPos(uint2 coord, float disp, out float3 screenPos_out[2])
+{
+    float2 normPatchPos = coord * FrameTexelSize();
+    float  depth        = DisparityToDepth(disp);
+    float3 pos          = UnprojectPoint(normPatchPos, depth);
+    float4 worldPos     = PointToWorldSpace(float4(pos.x, pos.y, pos.z, 1.0));
+    
+    float4 projPos      = mul(worldPos, _ViewProjectionMatrix[0]);
+    float3 normProjPos  = projPos.xyz / projPos.w;
+    float2 screenPos    = (normProjPos.xy * 0.5f + float2(0.5f, 0.5f)) * _PixelBufferSize + 
+                          float2(0.5f, 0.5f);
+    screenPos_out[0] = float3(screenPos.x, screenPos.y, normProjPos.z);
+
+    projPos             = mul(worldPos, _ViewProjectionMatrix[1]);
+    normProjPos         = projPos.xyz / projPos.w;
+    screenPos           = (normProjPos.xy * 0.5f + float2(0.5f, 0.5f)) * _PixelBufferSize + 
+                          float2(0.5f, 0.5f);
+    screenPos_out[1] = float3(screenPos.x, screenPos.y, normProjPos.z);
+}
+
+float NormalizedScreenDepthToZDepth(float normDepth)
+{
+    // These are from the Main Camera.
+    // TODO: Pass these in as globals so they match the scene.
+    const float FAR  = 10.0f;
+    const float NEAR =  0.1f;
+
+    // Based on Unity's _ZBufferParam.
+    // See LinearEyeDepth() in UnityCG.cginc.
+    const float zbufParam_x = (1.0f - FAR / NEAR);
+    const float zbufParam_y = FAR / NEAR;
+    const float zbufParam_z = (1.0f - FAR / NEAR) / FAR;
+    const float zbufParam_w = 1.0f / FAR;
+
+    // TODO: Use the above to convert to linear depth.
+    
+    float z = pow(normDepth, 8.0f);
+    return z;
+}
+
+[numthreads(8, 8, 1)]
+void PointRender(uint3 id : SV_DispatchThreadID)
+{
+    uint2 coord   = id.xy;
+    uint2 depthUv = _PatchRect.xy + coord;
+    float disp    = VS_ReadGeometry(_FrameTexture, depthUv);
+
+    if (!IsValid(disp))
+    {        
+        return;
+    }
+
+    // Check the neighborhood as well.
+    #define NUM_ADJACENT    4
+    #define CONTOUR_THICK   2
+    static const int2 OFFSETS[NUM_ADJACENT] =
+    {
+        CONTOUR_THICK * int2(1, 0),
+        CONTOUR_THICK * int2(0, -1),
+        CONTOUR_THICK * int2(-1, 0),
+        CONTOUR_THICK * int2(0, 1),
+    };
+    float adjacentDisp[NUM_ADJACENT];
+    float maxDisp = -1;
+    float minDisp = 1;
+    for (uint k = 0; k < NUM_ADJACENT; k++)
+    {
+        adjacentDisp[k] = VS_ReadGeometry(_FrameTexture, depthUv + OFFSETS[k]);
+        if (!IsValid(adjacentDisp[k]))
+        {
+            // Potentially a noisy region.
+            return;
+        }
+        maxDisp = max(maxDisp, adjacentDisp[k]);
+        minDisp = min(minDisp, adjacentDisp[k]);
+    }
+    if (maxDisp - minDisp > 0.01f * CONTOUR_THICK)
+    {
+        // Depth contour / steep slope.
+        return;
+    }
+
+    float3 screenPos[2];
+
+    if (_EnableMultiview)
+    {
+        TransformPatchCoordToStereoScreenPos(coord, disp, screenPos);
+    }
+    else
+    {
+        screenPos[0] = TransformPatchCoordToScreenPos(coord, disp);
+    }
+
+    uint eye = 0;
+
+    if (screenPos[0].x >= 1 && 
+        screenPos[0].y >= 1 && 
+        screenPos[0].x < _PixelBufferSize.x - 2 && 
+        screenPos[0].y < _PixelBufferSize.y - 2)
+    {
+        float outputDepth = NormalizedScreenDepthToZDepth(screenPos[0].z);
+
+        outputDepth *= (1.0f - 0.02f * _CameraDot);
+
+        float3 adjacentPos[2] =
+        {
+            TransformPatchCoordToScreenPos(coord + OFFSETS[2], disp),
+            TransformPatchCoordToScreenPos(coord + OFFSETS[3], disp),
+        };
+        float  outputSize  = max(length(screenPos[0].xy - adjacentPos[0].xy) / float(CONTOUR_THICK),
+                                 length(screenPos[0].xy - adjacentPos[1].xy) / float(CONTOUR_THICK));
+    
+        float3 outputColor = 0.0f;
+
+        float3 origin = screenPos[0];
+        if (cross(
+            TransformPatchCoordToScreenPos(coord + OFFSETS[2], adjacentDisp[2]) - origin, 
+            TransformPatchCoordToScreenPos(coord + OFFSETS[3], adjacentDisp[3]) - origin)
+                .z > -0.25f)
+        {
+            float2 colorCoord  = _ColorRect.xy + coord * FrameTexelSize() * ColorRectSize();
+            uint2  colorUv     = colorCoord + float2(0.5f, 0.5f);
+            outputColor        = ReadColor(_FrameTexture, colorUv).rgb;
+        }
+        else
+        {
+            // Backface culling.
+            return;
+        }
+        
+        // Count the number of points being drawn.
+        _CountBuffer.IncrementCounter();
+
+        uint pixelBufferStride = PixelBufferStride();
+                
+        // The thresholds are a little smaller than actual size to account
+        // for slopes.
+        #define SIZE_THRESHOLD_3_PX 1.75
+        #define SIZE_THRESHOLD_2_PX 0.875
+        
+        if (_EnableMultiview)
+        {
+            uint2 idx = uint2(
+                OutputPixelIndex(uint2(screenPos[0].x, screenPos[0].y)),
+                OutputPixelIndex(uint2(screenPos[1].x, screenPos[1].y)) + uint(_PixelBufferSize.x)
+            );
+
+            WriteStereoOutput(idx, outputColor, outputDepth);
+
+            if (outputSize > SIZE_THRESHOLD_3_PX)
+            {
+                WriteStereoOutput(idx + uint2(1, 1), outputColor, outputDepth);
+                WriteStereoOutput(idx - uint2(1, 1), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(pixelBufferStride,     pixelBufferStride), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(pixelBufferStride + 1, pixelBufferStride + 1), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(pixelBufferStride - 1, pixelBufferStride - 1), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(2 * pixelBufferStride,     2 * pixelBufferStride), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(2 * pixelBufferStride + 1, 2 * pixelBufferStride + 1), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(2 * pixelBufferStride - 1, 2 * pixelBufferStride - 1), outputColor, outputDepth);
+            }
+            else if (outputSize > SIZE_THRESHOLD_2_PX)
+            {
+                WriteStereoOutput(idx + uint2(1, 1), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(pixelBufferStride,     pixelBufferStride), outputColor, outputDepth);
+                WriteStereoOutput(idx + uint2(pixelBufferStride + 1, pixelBufferStride + 1), outputColor, outputDepth);
+            }
+        }
+        else // Single view / eye
+        {
+            uint idx = OutputPixelIndex(uint2(screenPos[0].x, screenPos[0].y));
+
+            WriteOutput(idx, outputColor, outputDepth);
+
+            if (outputSize > SIZE_THRESHOLD_3_PX)
+            {
+                WriteOutput(idx + 1, outputColor, outputDepth);
+                WriteOutput(idx + 2, outputColor, outputDepth);
+                WriteOutput(idx + pixelBufferStride, outputColor, outputDepth);
+                WriteOutput(idx + pixelBufferStride + 1, outputColor, outputDepth);
+                WriteOutput(idx + pixelBufferStride + 2, outputColor, outputDepth);
+                WriteOutput(idx + 2 * pixelBufferStride, outputColor, outputDepth);
+                WriteOutput(idx + 2 * pixelBufferStride + 1, outputColor, outputDepth);
+                WriteOutput(idx + 2 * pixelBufferStride + 2, outputColor, outputDepth);
+            }
+            else if (outputSize > SIZE_THRESHOLD_2_PX)
+            {
+                WriteOutput(idx + 1, outputColor, outputDepth);
+                WriteOutput(idx + pixelBufferStride, outputColor, outputDepth);
+                WriteOutput(idx + pixelBufferStride + 1, outputColor, outputDepth);
+            }
+        }
+    }
+}

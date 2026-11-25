@@ -1,0 +1,301 @@
+# © 2026 Nokia
+# Licensed under the GNU Affero General Public License v3.0 only
+# SPDX-License-Identifier: LGPL-3.0-only
+
+From 5f459f640b5ce51a6aa6bfda18c0c662436090f7 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Jaakko=20Ker=C3=A4nen?= <jaakko.keranen@nokia.com>
+Date: Wed, 7 Jan 2026 09:59:15 +0200
+Subject: [PATCH] Description-based pipeline setup; Unity 2022.3 support
+
+- Added API function to set up pipeline from description string
+- Added C# binding for `gub_pipeline_setup_from_description`
+- Updated for compatibility with Unity 2022.3
+- Added support for 16-bit color channels in D3D11 backend
+---
+ Plugin/GUB/Source/gub_graphics.c              |  2 +-
+ Plugin/GUB/Source/gub_pipeline.c              | 79 +++++++++++--------
+ Plugin/GUB/Source/gub_pipeline.h              |  5 ++
+ .../GstUnityBridge/GstUnityBridgePipeline.cs  | 27 ++++---
+ .../GstUnityBridge/GstUnityBridgeStarter.cs   |  3 +-
+ .../GstUnityBridge/GstUnityBridgeTexture.cs   | 10 +--
+ 6 files changed, 76 insertions(+), 50 deletions(-)
+
+diff --git a/Plugin/GUB/Source/gub_graphics.c b/Plugin/GUB/Source/gub_graphics.c
+index c1202ea..888d576 100644
+--- a/Plugin/GUB/Source/gub_graphics.c
++++ b/Plugin/GUB/Source/gub_graphics.c
+@@ -207,7 +207,7 @@ static void gub_copy_texture_d3d11(GUBGraphicContextD3D11 *gcontext, GstVideoInf
+     if (native_texture_ptr) {
+         GstVideoFrame video_frame;
+         gst_video_frame_map(&video_frame, video_info, buffer, GST_MAP_READ);
+-        ctx->lpVtbl->UpdateSubresource(ctx, (ID3D11Resource *)native_texture_ptr, 0, NULL, GST_VIDEO_FRAME_PLANE_DATA(&video_frame, 0), video_info->width * 4, 0);
++        ctx->lpVtbl->UpdateSubresource(ctx, (ID3D11Resource *)native_texture_ptr, 0, NULL, GST_VIDEO_FRAME_PLANE_DATA(&video_frame, 0), video_info->width * 4 * video_info->finfo->bits / 8, 0);
+         gst_video_frame_unmap(&video_frame);
+     }
+     ctx->lpVtbl->Release(ctx);
+diff --git a/Plugin/GUB/Source/gub_pipeline.c b/Plugin/GUB/Source/gub_pipeline.c
+index b298282..f8079df 100644
+--- a/Plugin/GUB/Source/gub_pipeline.c
++++ b/Plugin/GUB/Source/gub_pipeline.c
+@@ -292,33 +292,53 @@ beach:
+     return ret;
+ }
+ 
+-EXPORT_API void gub_pipeline_setup_decoding_clock(GUBPipeline *pipeline, const gchar *uri, int video_index, int audio_index,
+-    const gchar *net_clock_addr, int net_clock_port, guint64 basetime,
++EXPORT_API void gub_pipeline_setup_decoding_clock(GUBPipeline *pipeline, const gchar *uri, int video_index,
++    int audio_index, const gchar *net_clock_addr, int net_clock_port, guint64 basetime, float crop_left, float crop_top,
++    float crop_right, float crop_bottom, gboolean isDvbWc)
++{
++    gchar *full_pipeline_description = g_strdup_printf("playbin3 uri=%s", uri);
++    gub_pipeline_setup_from_description(pipeline, full_pipeline_description, video_index, audio_index, net_clock_addr,
++        net_clock_port, basetime, crop_left, crop_top, crop_right, crop_bottom, isDvbWc);
++    g_free(full_pipeline_description);
++}
++
++EXPORT_API void gub_pipeline_setup_from_description(GUBPipeline *pipeline, const gchar *full_pipeline_description,
++    int video_index, int audio_index, const gchar *net_clock_addr, int net_clock_port, guint64 basetime,
+     float crop_left, float crop_top, float crop_right, float crop_bottom, gboolean isDvbWc)
+ {
+     GError *err = NULL;
+-    GstElement *vsink;
+-    gchar *full_pipeline_description = NULL;
+     GstBus *bus = NULL;
++    GstElement *vsink = NULL;
+ 
+     if (pipeline->pipeline) {
+         gub_pipeline_close(pipeline);
+     }
+ 
+-    full_pipeline_description = g_strdup_printf("playbin3 uri=%s", uri);
+     gub_log_pipeline(pipeline, "Using pipeline: %s", full_pipeline_description);
+ 
+     pipeline->pipeline = gst_parse_launch(full_pipeline_description, &err);
+-    g_free(full_pipeline_description);
+     if (err) {
+         gub_log_pipeline(pipeline, "Failed to create pipeline: %s", err->message);
+         return;
+     }
+ 
+-    vsink = gst_parse_bin_from_description(gub_get_video_branch_description(), TRUE, NULL);
+-    gub_log_pipeline(pipeline, "Using video sink: %s", gub_get_video_branch_description());
+-    g_object_set(pipeline->pipeline, "video-sink", vsink, NULL);
+-    g_object_set(pipeline->pipeline, "flags", 0x0003, NULL);
++    GstElement *pipeline_sink = gst_bin_get_by_name(GST_BIN(pipeline->pipeline), "sink");
++    if (!pipeline_sink) {
++        vsink = gst_parse_bin_from_description(gub_get_video_branch_description(), TRUE, NULL);
++        gub_log_pipeline(pipeline, "Using default video sink: %s", gub_get_video_branch_description());
++        g_object_set(pipeline->pipeline, "video-sink", vsink, NULL);
++        g_object_set(pipeline->pipeline, "flags", 0x0003, NULL);
++
++        // If the video branch does not have a "videocrop" element, we assume this graphic backend
++        // is doing cropping during blitting.
++        if (g_strstr_len(gub_get_video_branch_description(), -1, "videocrop") == NULL) {
++            pipeline->supports_cropping_blit = TRUE;
++        }
++    }
++    else {
++        gst_object_unref(pipeline_sink);
++        vsink = pipeline->pipeline;
++    }
+ 
+     bus = gst_pipeline_get_bus(GST_PIPELINE(pipeline->pipeline));
+     gst_bus_add_signal_watch(bus);
+@@ -340,11 +360,6 @@ EXPORT_API void gub_pipeline_setup_decoding_clock(GUBPipeline *pipeline, const g
+         }
+     }
+ 
+-    // If the video branch does not have a "videocrop" element, we assume this graphic backend
+-    // is doing cropping during blitting.
+-    if (g_strstr_len(gub_get_video_branch_description(), -1, "videocrop") == NULL) {
+-        pipeline->supports_cropping_blit = TRUE;
+-    }
+     gub_log_pipeline(pipeline, "Video branch %s cropping and blitting in one operation",
+         pipeline->supports_cropping_blit ? "supports" : "does not support");
+ 
+@@ -364,22 +379,22 @@ EXPORT_API void gub_pipeline_setup_decoding_clock(GUBPipeline *pipeline, const g
+     if (net_clock_addr != NULL) {
+         gint64 start, stop;
+         gub_log_pipeline(pipeline, "Trying to synchronize to network clock at %s %d", net_clock_addr, net_clock_port);
+-	    if (isDvbWc == FALSE) {
+-		pipeline->net_clock = gst_net_client_clock_new("net_clock", net_clock_addr, net_clock_port, 0);
+-	    }
+-	    else{
+-		pipeline->net_clock = gst_dvb_css_wc_client_clock_new("dvb_clock", net_clock_addr, net_clock_port, 0);
+-	    }
++        if (isDvbWc == FALSE) {
++            pipeline->net_clock = gst_net_client_clock_new("net_clock", net_clock_addr, net_clock_port, 0);
++        }
++        else {
++            pipeline->net_clock = gst_dvb_css_wc_client_clock_new("dvb_clock", net_clock_addr, net_clock_port, 0);
++        }
+         if (!pipeline->net_clock) {
+             gub_log_pipeline(pipeline, "Could not create network clock at %s %d", net_clock_addr, net_clock_port);
+             return;
+         }
+ 
+-	gint64 current_time = gst_clock_get_time(pipeline->net_clock);
+-	gub_log_pipeline(pipeline, "CURRENT_TIME: %lldns", current_time);
+-	current_time = gst_clock_get_internal_time(pipeline->net_clock);
+-	gub_log_pipeline(pipeline, "INTERNAL_TIME: %lldns", current_time);
+-	
++        gint64 current_time = gst_clock_get_time(pipeline->net_clock);
++        gub_log_pipeline(pipeline, "CURRENT_TIME: %lldns", current_time);
++        current_time = gst_clock_get_internal_time(pipeline->net_clock);
++        gub_log_pipeline(pipeline, "INTERNAL_TIME: %lldns", current_time);
++
+         start = g_get_monotonic_time();
+         gst_clock_wait_for_sync(pipeline->net_clock, 30 * GST_SECOND);
+         stop = g_get_monotonic_time();
+@@ -389,16 +404,16 @@ EXPORT_API void gub_pipeline_setup_decoding_clock(GUBPipeline *pipeline, const g
+         else {
+             gub_log_pipeline(pipeline, "Could not synchronize to network clock after %g seconds", (stop - start) / 1e6);
+         }
+-	
+-	current_time = gst_clock_get_time(pipeline->net_clock);
+-	gub_log_pipeline(pipeline, "CURRENT_TIME2: %lldns", current_time);
+-	current_time = gst_clock_get_internal_time(pipeline->net_clock);
+-	gub_log_pipeline(pipeline, "INTERNAL_TIME2: %lldns", current_time);
++
++        current_time = gst_clock_get_time(pipeline->net_clock);
++        gub_log_pipeline(pipeline, "CURRENT_TIME2: %lldns", current_time);
++        current_time = gst_clock_get_internal_time(pipeline->net_clock);
++        gub_log_pipeline(pipeline, "INTERNAL_TIME2: %lldns", current_time);
+ 
+         gst_pipeline_use_clock(GST_PIPELINE(pipeline->pipeline), pipeline->net_clock);
+         gst_pipeline_set_latency(GST_PIPELINE(pipeline->pipeline), MAX_PIPELINE_DELAY_MS * GST_MSECOND);
+     }
+-    
++
+     pipeline->basetime = basetime;
+     pipeline->synced = (basetime == 0);
+ }
+diff --git a/Plugin/GUB/Source/gub_pipeline.h b/Plugin/GUB/Source/gub_pipeline.h
+index d520c40..d01e444 100644
+--- a/Plugin/GUB/Source/gub_pipeline.h
++++ b/Plugin/GUB/Source/gub_pipeline.h
+@@ -64,6 +64,11 @@ EXPORT_API void gub_pipeline_setup_decoding(GUBPipeline *pipeline, const gchar *
+ 	const gchar *net_clock_addr, int net_clock_port, guint64 basetime,
+ 	float crop_left, float crop_top, float crop_right, float crop_bottom);
+ 
++EXPORT_API void gub_pipeline_setup_from_description(GUBPipeline *pipeline, const gchar *pipeline_description,
++    int video_index, int audio_index, const gchar *net_clock_addr, 
++    int net_clock_port, guint64 basetime, float crop_left,
++    float crop_top, float crop_right, float crop_bottom, gboolean isDvbWc);
++
+ EXPORT_API gint32 gub_pipeline_grab_frame(GUBPipeline *pipeline, int *width, int *height);
+ 
+ EXPORT_API void gub_pipeline_blit_image(GUBPipeline *pipeline, void *_TextureNativePtr);
+diff --git a/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgePipeline.cs b/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgePipeline.cs
+index 0fd3a42..7bba9bc 100644
+--- a/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgePipeline.cs
++++ b/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgePipeline.cs
+@@ -1,6 +1,7 @@
+ ﻿/*
+ *  GStreamer - Unity3D bridge (GUB).
+ *  Copyright (C) 2016  Fundacio i2CAT, Internet i Innovacio digital a Catalunya
++*  Copyright (C) 2026  Nokia
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as published by
+@@ -75,6 +76,17 @@ public class GstUnityBridgePipeline
+         float crop_left, float crop_top, float crop_right, float crop_bottom,
+         bool isDvbWc);
+ 
++    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
++    extern static private void gub_pipeline_setup_from_description(System.IntPtr p,
++        [MarshalAs(UnmanagedType.LPStr)] string pipeline_description,
++        int video_index,
++        int audio_index,
++        [MarshalAs(UnmanagedType.LPStr)] string net_clock_address,
++        int net_clock_port,
++        ulong basetime,
++        float crop_left, float crop_top, float crop_right, float crop_bottom,
++        bool isDvbWc);
++
+     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+     extern static private int gub_pipeline_grab_frame(System.IntPtr p, ref int w, ref int h);
+ 
+@@ -190,16 +202,13 @@ public class GstUnityBridgePipeline
+             userdata);
+     }
+ 
+-    internal void SetupDecoding(string uri, int video_index, int audio_index, string net_clock_address, int net_clock_port, ulong basetime, float crop_left, float crop_top, float crop_right, float crop_bottom, bool isDvbWc = false)
++    internal void SetupDecoding(string pipeline_description, int video_index, int audio_index, string net_clock_address, int net_clock_port, ulong basetime, float crop_left, float crop_top, float crop_right, float crop_bottom, bool isDvbWc = false)
+     {
+-        if (isDvbWc)
+-        {
+-            gub_pipeline_setup_decoding_clock(m_Instance, uri, video_index, audio_index, net_clock_address, net_clock_port, basetime, crop_left, crop_top, crop_right, crop_bottom, isDvbWc);
+-        }
+-        else
+-        {
+-            gub_pipeline_setup_decoding(m_Instance, uri, video_index, audio_index, net_clock_address, net_clock_port, basetime, crop_left, crop_top, crop_right, crop_bottom);
+-        }
++        gub_pipeline_setup_from_description(m_Instance, pipeline_description, 
++            video_index, audio_index,
++            net_clock_address, net_clock_port, basetime, 
++            crop_left, crop_top, crop_right, crop_bottom, 
++            isDvbWc);
+     }
+ 
+     internal bool GrabFrame(ref Vector2 frameSize)
+diff --git a/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeStarter.cs b/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeStarter.cs
+index 02e2622..50dd14e 100644
+--- a/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeStarter.cs
++++ b/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeStarter.cs
+@@ -1,6 +1,7 @@
+ ﻿/*
+ *  GStreamer - Unity3D bridge (GUB).
+ *  Copyright (C) 2016  Fundacio i2CAT, Internet i Innovacio digital a Catalunya
++*  Copyright (C) 2026  Nokia
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as published by
+@@ -62,7 +63,7 @@ public class GstUnityBridgeStarter : MonoBehaviour
+         GStreamer.GUBUnityDebugLogPFN log_handler = null;
+         if (Application.isEditor && GStreamerDebugActivated)
+         {
+-            log_handler = (int level, string message) => Debug.logger.Log((LogType)level, "GUB", message);
++            log_handler = (int level, string message) => Debug.unityLogger.Log((LogType)level, "GUB", message);
+         }
+ 
+         GStreamer.Ref(GStreamerDebugString.Length == 0 ? null : GStreamerDebugString, log_handler);
+diff --git a/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeTexture.cs b/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeTexture.cs
+index 890e65f..c618aa7 100644
+--- a/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeTexture.cs
++++ b/Unity/Assets/GstUnityBridge/Scripts/GstUnityBridge/GstUnityBridgeTexture.cs
+@@ -1,6 +1,7 @@
+ ﻿/*
+ *  GStreamer - Unity3D bridge (GUB).
+ *  Copyright (C) 2016  Fundacio i2CAT, Internet i Innovacio digital a Catalunya
++*  Copyright (C) 2026  Nokia
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU Lesser General Public License as published by
+@@ -262,13 +263,8 @@ public class GstUnityBridgeTexture : MonoBehaviour
+                                                           Mathf.Abs(mat.mainTextureScale.y) * (m_FlipY ? -1F : 1F)));
+             }
+             else
+-            if (GetComponent<GUITexture>())
+             {
+-                GetComponent<GUITexture>().texture = m_Texture;
+-            }
+-            else
+-            {
+-                Debug.LogWarning(string.Format("[{0}] There is no Renderer or guiTexture attached to this GameObject, and TargetMaterial is not set.", name + GetInstanceID()));
++                Debug.LogWarning(string.Format("[{0}] There is no Renderer attached to this GameObject, and TargetMaterial is not set.", name + GetInstanceID()));
+             }
+         }
+     }
+@@ -305,7 +301,7 @@ public class GstUnityBridgeTexture : MonoBehaviour
+         }
+         else
+         {
+-            m_Texture.Resize(m_Width, m_Height, TextureFormat.RGB24, false);
++            m_Texture.Reinitialize(m_Width, m_Height, TextureFormat.RGB24, false);
+             m_Texture.Apply(false, false);
+         }
+         m_Texture.filterMode = FilterMode.Bilinear;
+-- 
+2.50.1.windows.1
+

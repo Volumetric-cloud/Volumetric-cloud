@@ -1,0 +1,13 @@
+.vscode/
+.vs/
+*_DoNotShip
+gub.log
+project/UserSettings/
+project/Assets/StreamingAssets*
+project/Assets/TextMesh Pro/Documentation
+miv-import/dist
+!miv-import/deps/README.md
+miv-import/deps/include
+miv-import/deps/lib
+miv-import/build*
+packages/com.nokia.volstream-receiver/Runtime/GstUnityBridge*
