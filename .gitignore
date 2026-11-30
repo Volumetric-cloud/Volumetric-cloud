@@ -221,3 +221,6 @@ __marimo__/
 node_modules/
 .next/
 *.tsbuildinfo
+.DS_Store
+~$*
+*.blend1
