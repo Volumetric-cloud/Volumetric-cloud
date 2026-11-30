@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: testuser
-      POSTGRES_PASSWORD: REMOVED
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: testdb
     ports:
       - "5432:5432"
@@ -29,13 +29,13 @@ services:
     restart: unless-stopped
 
   falcosidekick:
-      image: falcosecurity/falcosidekick:latest
-      container_name: falcosidekick
-      ports:
-        - "2801:2801"
-      environment:
-        - DISCORD_WEBHOOKURL=REMOVED
-      restart: unless-stopped
+    image: falcosecurity/falcosidekick:latest
+    container_name: falcosidekick
+    ports:
+      - "2801:2801"
+    environment:
+      - DISCORD_WEBHOOKURL=REMOVED
+    restart: unless-stopped
 
   pgadmin:
     image: dpage/pgadmin4
@@ -43,10 +43,9 @@ services:
     restart: unless-stopped
     environment:
       PGADMIN_DEFAULT_EMAIL: john@doe.com
-      PGADMIN_DEFAULT_PASSWORD: REMOVED
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
     ports:
       - "8080:80"
 volumes:
   postgres_data:
     driver: local
-
