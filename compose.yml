@@ -28,15 +28,6 @@ services:
       - /usr:/host/usr:ro
     restart: unless-stopped
 
-  falcosidekick:
-    image: falcosecurity/falcosidekick:latest
-    container_name: falcosidekick
-    ports:
-      - "2801:2801"
-    environment:
-      - DISCORD_WEBHOOKURL=REMOVED
-    restart: unless-stopped
-
   pgadmin:
     image: dpage/pgadmin4
     container_name: pgadmin
