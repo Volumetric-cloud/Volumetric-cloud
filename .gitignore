@@ -258,3 +258,6 @@ unity/Builds/
 *.sqlite3
 *.db
 *.bak
+
+# Blender scenes may contain absolute local paths and capture references
+blender/*.blend
