@@ -21,7 +21,7 @@ jobs:
           cache-dependency-path: controller/backend/requirements.txt
 
       - name: Dependencies installeren
-        run: pip install -r controller/backend/requirements.txt
+        run: pip install --only-binary :all: -r controller/backend/requirements.txt
 
       - name: Tests uitvoeren
         working-directory: controller/backend
