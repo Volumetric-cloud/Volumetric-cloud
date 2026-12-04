@@ -393,33 +393,54 @@ public struct AppConfig
         return filepath;
     }
 
+    private static AppConfig CreateDefaultConfig()
+    {
+        return new AppConfig
+        {
+            version = VERSION,
+            streamConfigPath = "",
+            configHistory = new List<string>(),
+            numRenderCameras = 3,
+            blendingEnabledByDefault = true,
+            yawAngle = 0,
+            zBlendThreshold = 0.33f,
+        };
+    }
+
     public static AppConfig CreateFromPersistentData()
     {
         try
         {
-            AppConfig cfg;
-            // The JSON is read from file only once per application run, otherwise it is read from memory.
-            if (m_memoryCachedConfigJson != null)
+            string json = m_memoryCachedConfigJson
+                ?? File.ReadAllText(FilePath());
+
+            if (string.IsNullOrWhiteSpace(json))
             {
-                cfg = JsonUtility.FromJson<AppConfig>(m_memoryCachedConfigJson);
+                Debug.LogWarning("AppConfig is empty. Using defaults.");
+                m_memoryCachedConfigJson = null;
+                return CreateDefaultConfig();
             }
-            else
+
+            AppConfig cfg = JsonUtility.FromJson<AppConfig>(json);
+
+            if (cfg.configHistory == null)
             {
-                var reader = new StreamReader(FilePath());
-                cfg = JsonUtility.FromJson<AppConfig>(reader.ReadToEnd());
-                reader.Close();
+                cfg.configHistory = new List<string>();
             }
-            
+
+            if (cfg.streamConfigPath == null)
+            {
+                cfg.streamConfigPath = "";
+            }
+
             if (cfg.zBlendThreshold <= 0)
             {
                 cfg.zBlendThreshold = 0.33f;
             }
 
-            // Update settings for a new version.
             if (cfg.version < VERSION)
             {
                 cfg.version = VERSION;
-
                 cfg.numRenderCameras = 4;
                 cfg.blendingEnabledByDefault = true;
             }
@@ -428,15 +449,17 @@ public struct AppConfig
         }
         catch (FileNotFoundException)
         {
-            return new AppConfig
-            {
-                version = VERSION,
-                streamConfigPath = "",
-                configHistory = new List<string>(),
-                numRenderCameras = 3,
-                blendingEnabledByDefault = true,
-                yawAngle = 0,
-            };
+            return CreateDefaultConfig();
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return CreateDefaultConfig();
+        }
+        catch (ArgumentException ex)
+        {
+            Debug.LogWarning("Invalid AppConfig: " + ex.Message);
+            m_memoryCachedConfigJson = null;
+            return CreateDefaultConfig();
         }
     }
 
