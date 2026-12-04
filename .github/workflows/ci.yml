@@ -18,11 +18,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: controller/backend/requirements.txt
+          cache-dependency-path: controller/backend/requirements.lock
 
       - name: Dependencies installeren
         run: |
-          pip install --only-binary :all: -r controller/backend/requirements.txt
+          pip install --only-binary :all: --require-hashes -r controller/backend/requirements.lock
 
       - name: Tests uitvoeren
         working-directory: controller/backend
