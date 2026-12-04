@@ -341,7 +341,7 @@ public class GstVolStreamPipeline : MonoBehaviour
             if (AppConfig.IsUsingLocalSource)
             {
                 return string.Format(
-                    "filesrc location={0} ! queue ! decodebin3 ! videoconvert ! glupload ! glcolorconvert ! video/x-raw(memory:GLMemory),format=ARGB64,width={1},height={2},texture-target=2D ! fakesink sync=true qos=1 async=false name=sink",
+                    "filesrc location=\"{0}\" ! queue ! decodebin3 ! videoconvert ! glupload ! glcolorconvert ! video/x-raw(memory:GLMemory),format=ARGB64,width={1},height={2},texture-target=2D ! fakesink sync=true qos=1 async=false name=sink",
                     AppConfig.localSourceFile, m_Width, m_Height);
             }
 
