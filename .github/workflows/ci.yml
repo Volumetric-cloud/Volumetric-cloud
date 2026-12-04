@@ -20,6 +20,17 @@ jobs:
           cache: pip
           cache-dependency-path: controller/backend/requirements.lock
 
+      - name: uv installeren
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+
+      - name: Lockbestand controleren
+        working-directory: controller/backend
+        run: |
+          uv pip compile requirements.txt --universal --python-version 3.13 --generate-hashes --only-binary :all: -o requirements.lock
+          git diff --exit-code requirements.lock
+
       - name: Dependencies installeren
         run: |
           pip install --only-binary :all: --require-hashes -r controller/backend/requirements.lock
