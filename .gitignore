@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -216,3 +216,48 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+.vscode/settings.json
+
+node_modules/
+.next/
+*.tsbuildinfo
+.DS_Store
+~$*
+*.blend1
+
+# Environment variables
+.env.*
+!.env.example
+
+# Credentials and private keys
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local configuration and IDE files
+nuc/config/local.json
+.idea/
+*.iml
+
+# Captured data (may contain recordings of people)
+calib_out/
+blender/latest_capture_preview.png
+
+# Unity generated and personal files
+unity/Library/
+unity/Temp/
+unity/Logs/
+unity/UserSettings/
+unity/Obj/
+unity/Build/
+unity/Builds/
+
+# Local databases and backups
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+
+# Blender scenes may contain absolute local paths and capture references
+blender/*.blend

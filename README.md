@@ -15,14 +15,13 @@ This repo combines:
 - nuc/ - Windows x64 C++ service (FemtoBoltNuc) for capture and streaming.
 - controller/ - FastAPI backend + Next.js frontend dashboard.
 - calib_out/ - Default output for calibration and captures.
-- blender/ - Blender project for output validation.
-- unity/ - Unity project for output validation.
+- blender/ - Not included in this repository (the local scene contained personal paths). Use your own Blender file with BLENDER_UPDATE_COMMAND.- unity/ - Unity project for output validation.
 
 ## Typical workflow
 
-1) Build and run the NUC service (FemtoBoltNuc).
-2) Start the controller backend and frontend.
-3) Validate outputs in Blender or Unity.
+1. Build and run the NUC service (FemtoBoltNuc).
+2. Start the controller backend and frontend.
+3. Validate outputs in Blender or Unity.
 
 ## Quick start (commands people use most)
 
@@ -108,7 +107,7 @@ See nuc/README.md for build and runtime requirements.
 
 ## Blender and Unity validation
 
-- blender/ contains a Blender project used to validate captures and calibration output.
+- A Blender scene is not distributed with this repository. To validate captures in Blender, point BLENDER_UPDATE_COMMAND (see controller/README_controller.md) at your own scene.
 - unity/ contains a Unity project used to validate captures and calibration output.
 
 These projects are intended for quick visual verification of alignment and scale before using the data in downstream pipelines.
