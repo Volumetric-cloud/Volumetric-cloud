@@ -61,7 +61,9 @@ if [[ ! -x "$venv_path/bin/python" ]]; then
 fi
 
 "$venv_path/bin/python" -m pip install --upgrade pip
-"$venv_path/bin/python" -m pip install -r "$repo_root/calibration/requirements.txt" -r "$repo_root/controller/backend/requirements.txt"
+"$venv_path/bin/python" -m pip install --only-binary :all: --require-hashes -r "$repo_root/controller/backend/requirements.txt"
+"$venv_path/bin/python" -m pip install -r "$repo_root/calibration/requirements.txt"
+"$venv_path/bin/python" -m pip check
 
 section "Node.js 20+"
 if ! require_cmd node "Install Node.js 20+ from https://nodejs.org/"; then

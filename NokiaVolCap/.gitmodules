@@ -1,0 +1,9 @@
+[submodule "client/gst-unity-bridge"]
+	path = client/gst-unity-bridge
+	url = https://github.com/ua-i2cat/gst-unity-bridge.git
+[submodule "client/miv-import/deps/tmiv"]
+	path = client/miv-import/deps/tmiv
+	url = https://gitlab.com/mpeg-i-visual/tmiv.git
+[submodule "client/miv-import/deps/glm"]
+	path = client/miv-import/deps/glm
+	url = https://github.com/g-truc/glm.git

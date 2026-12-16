@@ -1,0 +1,4 @@
+[wrap-git]
+directory = json
+url =https://github.com/DaveGamble/cJSON
+revision = v1.7.19

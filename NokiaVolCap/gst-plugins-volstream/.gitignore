@@ -1,0 +1,18 @@
+/build*
+/data
+/lib
+**/.DS_Store
+.AppleDouble
+# CLion
+/cmake-build-*
+.idea/
+# Python
+python/__pycache__/
+.vscode/*
+.git/*
+.clang-format
+plugins/subprojects/json
+plugins/subprojects/json/*
+plugins/subprojects/gstreamer
+plugins/subprojects/gstreamer/*
+plugins/subprojects/.wraplock
