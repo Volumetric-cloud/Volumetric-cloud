@@ -1,7 +1,7 @@
 fastapi==0.165.0
 uvicorn[standard]==0.55.0
 numpy==2.4.4
-opencv-python==4.13.0.92
+opencv-python==5.1.0.95
 python-dotenv==1.2.4
 anyio==4.16.0
 h11==0.16.0
