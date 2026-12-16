@@ -210,7 +210,14 @@ if (-not (Test-Path $venvPython)) {
 
 Write-Host "Installing Python deps (calibration + controller backend)"
 & $venvPython -m pip install --upgrade pip
-& $venvPython -m pip install -r (Join-Path $repoRoot "calibration\requirements.txt") -r (Join-Path $repoRoot "controller\backend\requirements.txt")
+& $venvPython -m pip install --only-binary :all: --require-hashes -r (Join-Path $repoRoot "controller\backend\requirements.txt")
+if ($LASTEXITCODE -ne 0) { throw "Backend dependency installation failed." }
+
+& $venvPython -m pip install -r (Join-Path $repoRoot "calibration\requirements.txt")
+if ($LASTEXITCODE -ne 0) { throw "Calibration dependency installation failed." }
+
+& $venvPython -m pip check
+if ($LASTEXITCODE -ne 0) { throw "Python dependency check failed." }
 
 Write-Section "Node.js 20+"
 if (-not (Require-Command "node" "Install Node.js 20+ from https://nodejs.org/")) {

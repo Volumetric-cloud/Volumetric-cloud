@@ -1,0 +1,11 @@
+/build*
+/data
+/lib
+**/.DS_Store
+.AppleDouble
+# CLion
+/cmake-build-*
+.idea/
+# Python
+python/__pycache__/
+.vscode/*

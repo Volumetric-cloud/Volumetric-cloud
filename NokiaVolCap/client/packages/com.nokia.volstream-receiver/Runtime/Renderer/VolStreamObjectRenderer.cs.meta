@@ -1,0 +1,16 @@
+fileFormatVersion: 2
+guid: 0fbabab9a9f859140a0670bf75810f9e
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - m_objectMaterial: {fileID: 2100000, guid: 1c6d23c26f0cc3d418a84b66dfc256d1, type: 2}
+  - m_pointDrawMaterial: {fileID: 2100000, guid: 6fee9c57e0e9c514fb0ffa1d2361e663,
+      type: 2}
+  - m_blendingEffect: {fileID: 4800000, guid: f7919b8504105024ca20c4e4ded81d3d, type: 3}
+  - m_camera: {instanceID: 0}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
