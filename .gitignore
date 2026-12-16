@@ -261,3 +261,4 @@ unity/Builds/
 
 # Blender scenes may contain absolute local paths and capture references
 blender/*.blend
+/NokiaVolCap/client/project/Packages/manifest.json.bak
