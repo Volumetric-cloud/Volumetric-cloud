@@ -1,0 +1,78 @@
+name: policy-gate
+
+# Security-poort: stap 1 test de policies zelf (conftest verify), stap 2 controleert de Dockerfiles,
+# compose-bestanden en workflows van deze repo met die policies (conftest test). Uitleg en uitzonderingen: policy/README.md.
+# Deze workflow moet zelf aan de workflowregels GW-01 tot en met GW-04 voldoen; stap 2 controleert hem.
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CONFTEST_VERSION: "0.71.1"
+  # SHA-256 van conftest_0.71.1_Linux_x86_64.tar.gz, uit checksums.txt van de officiële release.
+  CONFTEST_SHA256: "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985"
+
+# bash met -eo pipefail: een fout midden in een pipe laat de stap ook falen.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  poort:
+    name: Poort (policy-tests en policy-controle)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Repository ophalen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Downloaden naar een bestand en de checksum controleren, niet via een pipe naar de shell (zie DF-07).
+      - name: Conftest installeren (vaste versie, checksum gecontroleerd)
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/conftest.tar.gz" \
+            "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          echo "${CONFTEST_SHA256}  $RUNNER_TEMP/conftest.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/conftest.tar.gz" -C "$RUNNER_TEMP/bin" conftest
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: "1. Policy-tests: conftest verify"
+        run: |
+          conftest --version
+          for type in dockerfile compose workflow; do
+            conftest verify --policy "policy/$type"
+          done
+
+      - name: "2. Policy-controle: conftest test op de configuratiebestanden"
+        run: |
+          find_files() {
+            find . \( -path ./.git -o -path ./node_modules \) -prune -o -type f \( "$@" \) -print | sort
+          }
+          mapfile -t dockerfiles < <(find_files -name Dockerfile -o -name 'Dockerfile.*' -o -name '*.dockerfile')
+          mapfile -t composefiles < <(find_files -name compose.yaml -o -name compose.yml -o -name docker-compose.yaml \
+            -o -name docker-compose.yml -o -name '*.compose.yaml' -o -name '*.compose.yml')
+          mapfile -t workflows < <(find .github/workflows -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+
+          echo "Dockerfiles: ${dockerfiles[*]:-geen}"
+          echo "Compose:     ${composefiles[*]:-geen}"
+          echo "Workflows:   ${workflows[*]:-geen}"
+
+          status=0
+          if [ "${#dockerfiles[@]}" -gt 0 ]; then
+            conftest test --no-color --parser dockerfile --policy policy/dockerfile --namespace dockerfile "${dockerfiles[@]}" || status=1
+          fi
+          if [ "${#composefiles[@]}" -gt 0 ]; then
+            conftest test --no-color --policy policy/compose --namespace compose "${composefiles[@]}" || status=1
+          fi
+          if [ "${#workflows[@]}" -gt 0 ]; then
+            conftest test --no-color --policy policy/workflow --namespace workflow "${workflows[@]}" || status=1
+          fi
+          exit "$status"
